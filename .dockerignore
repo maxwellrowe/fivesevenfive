@@ -1,0 +1,15 @@
+*
+!Dockerfile
+!router.php
+!index.html
+!brand.html
+!app.js
+!accounts.js
+!theme.js
+!style.css
+!assets/
+!assets/**
+!server/
+!server/**
+!deploy/
+!deploy/**

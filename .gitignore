@@ -1,0 +1,11 @@
+# Runtime data must not be committed or served.
+.env
+.env.*
+.DS_Store
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+sessions/
+.data/
+__pycache__/
+*.pyc

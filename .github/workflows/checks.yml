@@ -1,0 +1,20 @@
+name: Checks
+on: [push, pull_request]
+jobs:
+  accounts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, mbstring, gd
+          coverage: none
+      - name: PHP syntax
+        run: find server -name '*.php' -exec php -l {} \; && php -l router.php
+      - name: Account integration
+        run: python3 tests/accounts.py
+      - name: Build production container
+        run: docker build -t haiku .
+      - name: Production container smoke test
+        run: sh tests/container.sh
