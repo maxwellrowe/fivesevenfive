@@ -20,4 +20,8 @@ fi
 mkdir -p "$HAIKU_DATA_DIR/sessions"
 chown www-data:www-data "$HAIKU_DATA_DIR" "$HAIKU_DATA_DIR/sessions"
 chmod 700 "$HAIKU_DATA_DIR" "$HAIKU_DATA_DIR/sessions"
+# mod_php requires prefork; enforce it on the deployed filesystem as well.
+a2dismod -f mpm_event mpm_worker
+a2enmod mpm_prefork
+apache2ctl configtest
 exec apache2-foreground
