@@ -49,7 +49,8 @@ function currentUser(): ?array {
 }
 function requireUser(): array {$u=currentUser();if(!$u)fail('Sign in to continue.',401);return $u;}
 function publicUser(array $u,bool $private=false): array {
- $result=['id'=>$u['id'],'username'=>$u['username'],'displayName'=>$u['display_name'],'bio'=>$u['bio']];
+ $photo=query('SELECT version FROM profile_photos WHERE user_id=?',[$u['id']])->fetchColumn();
+ $result=['avatar'=>$photo?'/api/avatars/'.$u['id'].'?v='.$photo:null,'id'=>$u['id'],'username'=>$u['username'],'displayName'=>$u['display_name'],'bio'=>$u['bio']];
  if($private)$result['email']=$u['email'];return $result;
 }
 function signIn(array $u): void {

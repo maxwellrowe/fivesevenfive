@@ -69,9 +69,28 @@ Users, password hashes, posts, image bytes, likes, bookmarks, and follows are in
 HAIKU_DATA_DIR=/absolute/private/haiku-data php -S 127.0.0.1:8081 router.php
 ```
 
-Back up the database consistently using SQLite's backup facility; don't copy a running WAL database alone. The server initializes schema version 1 automatically. Four fictional demo haikus and three non-login demo authors populate a new database. Real engagement counts start at zero.
+Back up the database consistently using SQLite's backup facility; don't copy a running WAL database alone. The server initializes schema version 3 automatically. Four fictional demo haikus and three non-login demo authors populate a new database. Real engagement counts start at zero.
 
 Earlier browser-only posts remain untouched in localStorage and are not imported or assigned to an account. New account posts go to the server. Theme preferences remain browser-local. The current feed returns the latest 200 posts; older posts remain in SQLite but pagination is not implemented yet.
+
+## Mentions, conversations, and profile photos
+
+Use **Send a public haiku to** to mention up to five existing accounts. Type a
+username to see suggestions; separate recipients with commas. Mentions are
+public metadata outside the three haiku lines and do not affect syllable counts.
+The **For you** feed shows mentions and replies to your posts. Use **Refresh**
+to fetch new activity; email and push notifications are not sent.
+
+**Reply** opens the composer with the original haiku as context. Replies follow
+the same 5–7–5 rules. The reply-count button opens a conversation; **View original**
+returns to the parent. Conversations show up to 200 recent direct replies.
+**Like / Liked** toggles one like per account and updates the visible count.
+
+In **Account**, upload or remove a profile photo. JPG, PNG, and WebP files up to
+10 MB are prepared in the browser; the server validates the JPEG, center-crops
+it, and stores a 256×256 version in SQLite. Photos are public and appear beside
+posts and people. Existing accounts retain initials until they upload a photo.
+The schema upgrade adds tables and indexes without replacing existing data.
 
 ## Images and haikus
 

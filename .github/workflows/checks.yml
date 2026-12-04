@@ -12,6 +12,8 @@ jobs:
           coverage: none
       - name: PHP syntax
         run: find server -name '*.php' -exec php -l {} \; && php -l router.php
+      - name: Frontend interactions
+        run: node tests/smoke.cjs && node tests/theme.cjs
       - name: Account integration
         run: python3 tests/accounts.py
       - name: Build production container

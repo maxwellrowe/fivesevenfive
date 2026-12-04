@@ -19,6 +19,9 @@ class Client:
 with tempfile.TemporaryDirectory(prefix='haiku-account-test-') as temp:
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     base=f'http://127.0.0.1:{port}'
+    # Start with the original database schema to exercise additive upgrades.
+    legacy=(ROOT/'server/schema.sql').read_text().split('CREATE TABLE IF NOT EXISTS post_mentions')[0]
+    with sqlite3.connect(pathlib.Path(temp)/'haiku.sqlite') as db:db.executescript(legacy+'PRAGMA user_version=1;')
     with open(pathlib.Path(temp)/'server.log','w+') as log:
         server=subprocess.Popen(['php','-S',f'127.0.0.1:{port}','router.php'],cwd=ROOT,env={**os.environ,'HAIKU_DATA_DIR':temp},stdout=log,stderr=log)
         try:
@@ -32,6 +35,8 @@ with tempfile.TemporaryDirectory(prefix='haiku-account-test-') as temp:
             assert 'HttpOnly' in headers.get('Set-Cookie','') and 'SameSite=Lax' in headers.get('Set-Cookie','')
             assert all('email' not in person for person in guest['people'])
             anonymous.call('/api/posts','POST',{},status=401)
+            anonymous.call('/api/people?q=ali',status=401)
+            anonymous.call('/api/profile/photo','POST',{},status=401)
             anonymous.call('/api/register','POST',{},status=403,token='bad')
             anonymous.call('/api/register','POST',{},status=403,origin='https://elsewhere.example')
             alice=Client(base);alice.call('/api/bootstrap')
@@ -48,15 +53,57 @@ with tempfile.TemporaryDirectory(prefix='haiku-account-test-') as temp:
             valid=['Rain taps on the glass','A warm cup rests in my hands','Clouds drift out of sight']
             alice.call('/api/posts','POST',{'lines':['a','b','c']},status=422)
             jpeg=subprocess.check_output(['php','-r','$i=imagecreatetruecolor(2,2);ob_start();imagejpeg($i);echo base64_encode(ob_get_clean());'],cwd=ROOT).decode()
-            image={'src':'data:image/jpeg;base64,'+jpeg,'alt':'A test image'}
+            avatar_src='data:image/jpeg;base64,'+jpeg
+            alice.call('/api/profile/photo','POST',{'src':'data:image/jpeg;base64,YWJj'},status=422)
+            photo,_=alice.call('/api/profile/photo','POST',{'src':avatar_src,'userId':bid})
+            assert photo['user']['avatar'].startswith('/api/avatars/'+aid+'?v=')
+            avatar_url=photo['user']['avatar']
+            raw,headers=anonymous.call(avatar_url);assert raw[:2]==b'\xff\xd8' and headers['Content-Type']=='image/jpeg'
+            other,_=bob.call('/api/bootstrap');assert other['user']['avatar'] is None
+            replaced,_=alice.call('/api/profile/photo','POST',{'src':avatar_src});assert replaced['user']['avatar']!=avatar_url
+            with sqlite3.connect(pathlib.Path(temp)/'haiku.sqlite') as db:
+                assert db.execute('PRAGMA user_version').fetchone()[0]==3
+                assert db.execute('SELECT count(*) FROM profile_photos WHERE user_id=?',(aid,)).fetchone()[0]==1
+            alice.call('/api/profile/photo','DELETE')
+            anonymous.call(avatar_url,status=404)
+            alice.call('/api/profile/photo','POST',{'src':avatar_src})
+            image={'src':avatar_src,'alt':'A test image'}
             posted,_=alice.call('/api/posts','POST',{'lines':valid,'userId':bid,'image':image},status=201)
             post=next(p for p in posted['posts'] if p['userId']==aid);pid=post['id']
             assert post['author']=='Alice' and post['image']['alt']=='A test image'
+            assert post['avatar'].startswith('/api/avatars/'+aid+'?v=')
             raw,headers=anonymous.call(post['image']['src']);assert raw[:2]==b'\xff\xd8' and headers['Content-Type']=='image/jpeg'
             alice.call('/api/posts','POST',{'lines':valid,'image':{'src':'data:image/jpeg;base64,YWJj'}},status=422)
-            bob.call('/api/posts','POST',{'lines':valid,'replyTo':pid},status=201)
+            people,_=bob.call('/api/people?q=ALI');assert [p['username'] for p in people['people']]==['alice']
+            assert 'email' not in people['people'][0]
+            bob.call('/api/posts','POST',{'lines':valid,'mentions':['missingperson']},status=422)
+            bob.call('/api/posts','POST',{'lines':valid,'mentions':['alice']*6},status=422)
+            bob.call('/api/posts','POST',{'lines':valid,'mentions':['<script>']},status=422)
+            bob.call('/api/posts','POST',{'lines':valid,'replyTo':'missing'},status=404)
+            sent,_=bob.call('/api/posts','POST',{'lines':valid,'mentions':['@ALICE','alice'],'replyTo':pid},status=201)
+            reply=next(p for p in sent['posts'] if p['replyTo']==pid)
+            assert reply['mentions']==['alice'] and reply['reply']=='@alice'
+            received,_=alice.call('/api/bootstrap');assert [p['id'] for p in received['inbox']]==[reply['id']]
+            other,_=bob.call('/api/bootstrap');assert other['inbox']==[]
+            guest,_=anonymous.call('/api/bootstrap');assert guest['inbox']==[]
+            thread,_=anonymous.call('/api/posts/'+pid+'/thread')
+            assert [p['id'] for p in thread['posts']]==[pid,reply['id']]
+            assert thread['posts'][0]['replyCount']==1
+            anonymous.call('/api/posts/missing/thread',status=404)
+            direct,_=bob.call('/api/posts','POST',{'lines':valid,'mentions':['alice']},status=201)
+            received,_=alice.call('/api/bootstrap');assert len(received['inbox'])==2
+            # Targeted inbox and conversations must work beyond the main feed window.
+            with sqlite3.connect(pathlib.Path(temp)/'haiku.sqlite') as db:
+                for n in range(205):db.execute('INSERT INTO posts(id,user_id,lines,created_at) VALUES(?,?,?,?)',('filler'+str(n),bid,json.dumps(valid),int(time.time())+n+1))
+            received,_=alice.call('/api/bootstrap');assert len(received['inbox'])==2 and pid not in [p['id'] for p in received['posts']]
+            thread,_=anonymous.call('/api/posts/'+pid+'/thread');assert len(thread['posts'])==2
+            with sqlite3.connect(pathlib.Path(temp)/'haiku.sqlite') as db:db.execute("DELETE FROM posts WHERE id LIKE 'filler%'")
             liked,_=bob.call('/api/posts/'+pid+'/like','POST',{'active':True})
             assert pid in liked['liked'] and next(p for p in liked['posts'] if p['id']==pid)['likes']==1
+            duplicate,_=bob.call('/api/posts/'+pid+'/like','POST',{'active':True})
+            assert next(p for p in duplicate['posts'] if p['id']==pid)['likes']==1
+            unliked,_=bob.call('/api/posts/'+pid+'/like','POST',{'active':False})
+            assert pid not in unliked['liked'] and next(p for p in unliked['posts'] if p['id']==pid)['likes']==0
             bob.call('/api/posts/'+pid+'/like','POST',{'active':True})
             bookmarks,_=bob.call('/api/posts/'+pid+'/bookmark','POST',{'active':True});assert pid in bookmarks['saved']
             aview,_=alice.call('/api/bootstrap');assert pid not in aview['saved'] and pid not in aview['liked']
@@ -87,6 +134,6 @@ with tempfile.TemporaryDirectory(prefix='haiku-account-test-') as temp:
             with sqlite3.connect(pathlib.Path(temp)/'haiku.sqlite') as db:
                 password=db.execute('SELECT password_hash FROM users WHERE id=?',(aid,)).fetchone()[0]
                 assert password.startswith('$2') and password!='a-new-password-123'
-            print('PASS: registration, session rotation, hashing, login/logout, profile ownership, password revocation, idle expiry, CSRF/origin checks, rate limits, private routes, server syllable/image validation, account isolation, image persistence, likes, bookmarks, follows, replies.')
+            print('PASS: legacy schema upgrade, mention validation and inbox isolation, conversations beyond the feed window, avatar upload/replacement/removal/ownership, unlike, registration, session rotation, hashing, login/logout, profile ownership, password revocation, idle expiry, CSRF/origin checks, rate limits, private routes, server syllable/image validation, account isolation, image persistence, likes, bookmarks, follows, replies.')
         finally:
             server.terminate();server.wait(timeout=5)

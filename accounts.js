@@ -6,16 +6,18 @@ async function api(path,method='GET',data){
  if(!response.ok){const error=new Error(result.error||'The request failed.');error.status=response.status;throw error}return result;
 }
 function applySnapshot(data){
+ if(account?.id!==data.user?.id){threadRequest++;threadId=null;threadPosts=[];mentionRequest++;document.querySelector('#mention-suggestions').innerHTML='';}
  account=data.user;csrfToken=data.csrf;serverReady=true;accountPostCount=data.postCount;
- state={posts:data.posts,liked:data.liked,saved:data.saved,following:data.following.map(h=>'@'+h)};
- poets=data.people.map(p=>({author:p.displayName,handle:'@'+p.username}));
+ state={posts:data.posts,inbox:data.inbox||[],liked:data.liked,saved:data.saved,following:data.following.map(h=>'@'+h)};
+ poets=data.people.map(p=>({author:p.displayName,handle:'@'+p.username,avatar:p.avatar}));
  document.querySelector('#account-name').textContent=account?.displayName||'Welcome';
  document.querySelector('#account-handle').textContent=account?'@'+account.username:'Sign in to share';
  document.querySelector('#account-button').textContent=account?'Account':'Sign in';
  document.querySelector('#profile-name').textContent=account?.displayName||'Your profile';
  document.querySelector('#profile-handle').textContent=account?'@'+account.username:'Sign in to see your posts.';
  document.querySelector('#profile-bio').textContent=account?.bio||'';
- document.querySelectorAll('.avatar.you').forEach(el=>el.textContent=account?account.displayName.split(' ').map(n=>n[0]).join('').slice(0,2):'?');
+ document.querySelectorAll('.avatar.you').forEach(el=>el.innerHTML=account?avatarMarkup(account.displayName,account.avatar):'?');
+ document.querySelector('#remove-avatar').hidden=!account?.avatar;
  document.querySelector('#connection-status').hidden=true;
  render();update();
 }
@@ -39,7 +41,7 @@ function openSettings(){
  document.querySelector('#settings-email').textContent='@'+account.username+' · '+account.email;
  document.querySelector('#settings-name').value=account.displayName;
  document.querySelector('#settings-bio').value=account.bio;
- document.querySelector('#profile-message').textContent='';document.querySelector('#password-message').textContent='';
+ document.querySelector('#profile-message').textContent='';document.querySelector('#password-message').textContent='';document.querySelector('#avatar-message').textContent='';
  document.querySelector('#password-form').reset();document.querySelector('#settings-dialog').showModal();
 }
 document.querySelector('#account-button').onclick=()=>account?openSettings():openAuth();
@@ -70,4 +72,27 @@ document.querySelector('#signout').onclick=async ()=>{
  const button=document.querySelector('#signout');button.disabled=true;
  try{applySnapshot(await api('/api/logout','POST',{}));document.querySelector('#settings-dialog').close();replyTo=null;document.querySelector('#reply-context').hidden=true;setView('home');toast('Signed out.')}
  catch(error){document.querySelector('#profile-message').textContent=error.message}finally{button.disabled=false}
+};
+
+let avatarBusy=false;
+function setAvatarBusy(busy){
+ avatarBusy=busy;
+ for(const id of ['#upload-avatar','#remove-avatar','#signout'])document.querySelector(id).disabled=busy;
+}
+document.querySelector('#upload-avatar').onclick=()=>document.querySelector('#avatar-file').click();
+document.querySelector('#avatar-file').addEventListener('change',async event=>{
+ const file=event.target.files[0];if(!file||avatarBusy)return;
+ const owner=account?.id;setAvatarBusy(true);document.querySelector('#avatar-message').textContent='Preparing photo…';
+ try{
+  const image=await prepareImage(file);if(account?.id!==owner)throw new Error('Your account changed. Choose your photo again.');
+  applySnapshot(await api('/api/profile/photo','POST',{src:image.src}));
+  document.querySelector('#avatar-message').textContent='Profile photo saved.';
+ }catch(error){document.querySelector('#avatar-message').textContent=error.message}
+ finally{setAvatarBusy(false);event.target.value=''}
+});
+document.querySelector('#remove-avatar').onclick=async()=>{
+ if(avatarBusy)return;setAvatarBusy(true);
+ try{applySnapshot(await api('/api/profile/photo','DELETE'));document.querySelector('#avatar-message').textContent='Profile photo removed.'}
+ catch(error){document.querySelector('#avatar-message').textContent=error.message}
+ finally{setAvatarBusy(false)}
 };

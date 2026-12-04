@@ -9,8 +9,10 @@ const ctx=vm.createContext({document:{querySelector:element,querySelectorAll:()=
  calls.push({path,options});if(failure)return {ok:false,status:failure.status,json:async()=>({error:failure.message})};
  if(path==='/api/login'){snapshot.user={id:'me',displayName:'Reader',username:'reader',email:'reader@example.test',bio:''}}
  if(path==='/api/logout'){snapshot.user=null}
+ if(path==='/api/people?q=ai')return {ok:true,json:async()=>({people:[{displayName:'Aiko',username:'aiko'}]})};
+ if(path.endsWith('/thread'))return {ok:true,json:async()=>({posts:snapshot.posts})};
  if(path==='/api/posts'){
-  const data=JSON.parse(options.body);snapshot.posts.unshift({id:'new',userId:'me',author:'Reader',handle:'@reader',lines:data.lines,likes:0,time:'Now',tag:'',image:data.image,reply:data.replyTo?'@aiko':null});snapshot.postCount++;
+  const data=JSON.parse(options.body);snapshot.posts.unshift({id:'new',userId:'me',author:'Reader',handle:'@reader',lines:data.lines,likes:0,time:'Now',tag:'',image:data.image,reply:data.replyTo?'@aiko':null,replyTo:data.replyTo,mentions:data.mentions||[]});snapshot.postCount++;
  }
  return {ok:true,json:async()=>JSON.parse(JSON.stringify(snapshot))};
 },window:{scrollTo(){}},setTimeout:()=>1,clearTimeout(){}});
@@ -38,13 +40,26 @@ run("setView('profile')");assert.match(element('#feed').innerHTML,/Rain taps/);a
 run("state.saved=['s1'];setView('bookmarks')");assert.match(element('#feed').innerHTML,/Old leaves/);assert.doesNotMatch(element('#feed').innerHTML,/Rain taps/);
 run("setView('explore');$('#search').value='rain';render()");assert.match(element('#feed').innerHTML,/Rain taps/);
 assert.equal(run("renderImage({src:'javascript:alert(1)'})"),'');
+assert.equal(run("avatarMarkup('Aiko Tanaka','javascript:alert(1)')"),'AT');
+assert.match(run("avatarMarkup('Aiko','/api/avatars/abc123?v=abcd')"),/<img/);
+assert.doesNotMatch(run("avatarMarkup('Aiko','https://outside.example/photo')"),/<img/);
 assert.match(run("renderImage({src:'/api/images/abc123',alt:'Image',width:2,height:2})"),/api\/images/);
 assert.match(run("fileError({type:'image/svg+xml',size:1})"),/JPG/);
+run("setView('home');$('#mentions').value='@ai'");
+await run("$('#mentions').input()");assert.match(element('#mention-suggestions').innerHTML,/@aiko/);
+run("$('#mention-suggestions').onclick({target:{closest:()=>({dataset:{mention:'aiko'}})}})");assert.equal(element('#mentions').value,'@aiko, ');
+await run("$('#feed').onclick({target:{closest:()=>({dataset:{action:'reply',id:'s1'}})}})");
+assert.equal(run('replyTo'),'s1');assert.match(element('#reply-context').innerHTML,/Old leaves/);
+run("$('#example').onclick()");await run("$('#haiku-form').submit({preventDefault(){}})");
+assert.equal(run('threadId'),'s1');assert.equal(run('replyTo'),null);assert.match(element('#feed').innerHTML,/For @aiko/);
+const sent=calls.filter(c=>c.path==='/api/posts').pop();assert.deepEqual(JSON.parse(sent.options.body).mentions,['aiko']);assert.equal(JSON.parse(sent.options.body).replyTo,'s1');
+run("$('#close-thread').onclick();state.inbox=[state.posts[0]];setTab('inbox')");assert.match(element('#feed').innerHTML,/For @aiko/);assert.doesNotMatch(element('#feed').innerHTML,/Old leaves/);
+assert.match(run("postCard({...state.posts[0],mentions:['<img onerror=bad>']})"),/&lt;img/);
 failure={status:500,message:'Server unavailable'};
 run("$('#example').onclick();attachment={src:'data:image/jpeg;base64,YWJj',width:800,height:600}");
 await run("$('#haiku-form').submit({preventDefault(){}})");
 assert.equal(run('inputs[0].value'),'Rain taps on the glass');assert.equal(run('attachment.width'),800);assert.match(element('#image-status').textContent,/draft is still here/);assert.equal(element('#composer-fields').disabled,false);
 failure=null;
 await run("$('#signout').onclick()");assert.equal(run('account'),null);assert.equal(element('#account-button').textContent,'Sign in');
-console.log('PASS: API bootstrap, guest sign-in gate, account UI, CSRF transport, syllable gate, image post submission, profile filtering, bookmarks/search, image URL safety, failed-request draft recovery, logout.');
+console.log('PASS: mention suggestions and submission, reply composer and conversation, inbox filtering, avatar URL validation, API bootstrap, guest sign-in gate, account UI, CSRF transport, syllable gate, image post submission, profile filtering, bookmarks/search, image URL safety, failed-request draft recovery, logout.');
 })().catch(error=>{console.error(error);process.exitCode=1});

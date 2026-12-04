@@ -15,4 +15,15 @@ CREATE TABLE IF NOT EXISTS follows (user_id TEXT REFERENCES users(id), followed_
 CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS posts_user ON posts(user_id);
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS post_mentions (
+ post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ PRIMARY KEY(post_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS mentions_user ON post_mentions(user_id,post_id);
+CREATE INDEX IF NOT EXISTS posts_reply ON posts(reply_to);
+CREATE TABLE IF NOT EXISTS profile_photos (
+ user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ image BLOB NOT NULL, version TEXT NOT NULL
+);
+PRAGMA user_version = 3;
